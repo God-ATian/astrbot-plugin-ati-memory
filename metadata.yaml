@@ -9,7 +9,7 @@ desc: >
   支持 /atimem stats 查看状态。
 version: 1.5.4
 author: ATi Link
-repo: ""
+repo: "https://github.com/God-ATian/astrbot-plugin-ati-memory"
 astrbot_version: ">=4.17.0"
 tags:
   - 记忆
