@@ -1,0 +1,17 @@
+name: astrbot_plugin_ati_memory
+display_name: ATi Memory
+short_desc: 让 AI 记得住：语义检索 + 衰减的记忆库，可同步进 ATi Link 记忆星图
+desc: >
+  轻量记忆插件，零外部服务。挂在 LLM 请求之前，把对话按条收进本地 JSONL，
+  每次请求前用「bge 语义向量 + 字符二元组 混合打分 × 时间衰减」挑几条相关记忆拼到 system_prompt，
+  让模型真的记得住之前说过的事。可选把记忆实时推给本机的 ATi Link，
+  在记忆星图里可视化；ATi Link 不在也能用，纯本地运行。
+  支持 /atimem stats 查看状态。
+version: 1.5.4
+author: ATi Link
+repo: ""
+astrbot_version: ">=4.17.0"
+tags:
+  - 记忆
+  - 上下文
+  - ATi Link

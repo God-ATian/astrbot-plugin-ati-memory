@@ -1,0 +1,87 @@
+{
+  "enabled": {
+    "type": "bool",
+    "default": true,
+    "description": "开启记忆收集"
+  },
+  "allow_users": {
+    "type": "list",
+    "default": [],
+    "description": "只收这些 QQ 号（留空 = 所有人）"
+  },
+  "deny_users": {
+    "type": "list",
+    "default": [],
+    "description": "忽略这些 QQ 号"
+  },
+  "min_len": {
+    "type": "int",
+    "default": 6,
+    "description": "太短的不记（字符数）"
+  },
+  "max_len": {
+    "type": "int",
+    "default": 200,
+    "description": "太长的不记（字符数）"
+  },
+  "enable_recall": {
+    "type": "bool",
+    "default": true,
+    "description": "把相关旧记忆喂给模型"
+  },
+  "recall_top_k": {
+    "type": "int",
+    "default": 4,
+    "description": "每次最多带几条记忆"
+  },
+  "recall_max_chars": {
+    "type": "int",
+    "default": 240,
+    "description": "记忆片段总字数上限"
+  },
+  "recall_min_score": {
+    "type": "float",
+    "default": 0.06,
+    "description": "相关度阈值，低于它不喂"
+  },
+  "recall_header": {
+    "type": "string",
+    "default": "",
+    "description": "记忆块标题（留空用默认）"
+  },
+  "push_to_atilink": {
+    "type": "bool",
+    "default": true,
+    "description": "实时推给 ATi Link"
+  },
+  "atilink_url": {
+    "type": "string",
+    "default": "",
+    "description": "ATi Link 地址，留空自动探测"
+  },
+  "atilink_token": {
+    "type": "string",
+    "default": "",
+    "description": "ATi Link token，留空自动读配置"
+  },
+  "recall_from_atilink": {
+    "type": "bool",
+    "default": true,
+    "description": "也读 ATi Link 星图里的记忆"
+  },
+  "atilink_memory_file": {
+    "type": "string",
+    "default": "",
+    "description": "ATi Link 记忆文件路径（非常规安装时填，留空自动探测）"
+  },
+  "semantic": {
+    "type": "bool",
+    "default": true,
+    "description": "用 ATi Link 的 bge 向量做语义匹配（不可用时自动退回字面匹配）"
+  },
+  "semantic_weight": {
+    "type": "float",
+    "default": 0.7,
+    "description": "混合打分里语义向量的权重（0-1）"
+  }
+}

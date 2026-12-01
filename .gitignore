@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+data/memory.jsonl
+data/vectors.json
+data/meta.json
+data/pending_push.jsonl
+*.log
