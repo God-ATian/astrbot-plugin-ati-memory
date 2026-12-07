@@ -169,64 +169,96 @@ def _sender_id(event: AstrMessageEvent) -> str:
     return ""
 
 
-EXPLICIT_KEEP = ("记住", "别忘", "记一下", "帮我记", "提醒我")
+
+
+
+import re
+
+EXPLICIT_KEEP = ("记住", "别忘", "记一下", "帮我记", "提醒我", "记得")
 QUESTION_HINTS = ("？", "?", "吗", "呢", "什么", "怎么", "为什么", "哪", "多少", "是不是", "能不能")
 META_HINTS = ("测试", "试试", "功能", "bug", "报错", "日志", "重启", "更新", "插件",
-              "代码", "编译", "接口", "配置", "部署", "调试")
-ANCHOR_HINTS = ("我", "他", "她", "爸", "妈", "爷", "奶", "朋友", "同事", "对象", "孩子",
-                "生日", "喜欢", "讨厌", "住", "过敏", "忌口", "名字", "电话", "要", "考",
-                "面试", "搬家", "看病", "约", "答应", "截止")
-TRIVIAL = ("加班", "洗澡", "吃饭", "睡觉", "打游戏", "看剧", "上班", "通勤", "刷手机")
+              "代码", "编译", "接口", "配置", "部署", "调试", "监听", "端口")
 FILLER = {"嗯", "哦", "好", "好的", "好滴", "哈哈", "哈哈哈", "在吗", "在", "收到", "谢谢",
-          "谢谢啦", "早安", "晚安", "早", "晚", "ok", "OK", "嗯嗯", "对的", "是啊"}
+          "谢谢啦", "早安", "晚安", "早", "晚", "ok", "OK", "嗯嗯", "对的", "是啊", "行", "可以"}
+
+IDENTITY = ("生日", "名字", "叫什么", "住在", "老家", "过敏", "忌口", "不能吃", "电话", "年龄",
+            "几岁", "学校", "公司", "上班", "专业", "身高", "体重")
+STRONG_PREF = ("喜欢", "不喜欢", "讨厌", "最爱", "害怕", "怕", "习惯", "受不了", "在意",
+               "爱吃", "爱喝", "不吃", "不喝", "迷上")
+PLAN = ("要交", "截止", "deadline", "得交", "答应", "约好", "约了", "提醒我", "别忘",
+        "明天要", "后天要", "下周要", "月底要", "周末要")
+EVENT = ("考试", "面试", "搬家", "看病", "手术", "出差", "答辩", "请假", "开会", "聚会",
+         "加班到", "住院", "体检", "报到", "入职", "离职", "结婚", "旅行", "出发",
+         "医生", "医院", "拿了药", "检查", "确诊", "胃炎", "发烧", "感冒")
+RELATION = ("女朋友", "男朋友", "对象", "老婆", "老公", "孩子", "爸", "妈", "爷", "奶",
+            "哥", "姐", "弟", "妹", "室友", "同事", "同学", "朋友", "老师", "老板")
+POSSESSION = ("养了", "养着", "我的猫", "我的狗", "宠物", "猫叫", "狗叫", "叫团子",
+              "买了", "换了", "攒了", "收藏")
+STATE = ("在学", "在做", "最近在", "正在", "习惯了", "开始学", "准备", "打算")
+EMOTION = ("开心", "高兴", "难过", "伤心", "失落", "想哭", "委屈", "崩溃", "累", "困",
+           "烦", "郁闷", "焦虑", "紧张", "担心", "生气")
+FACT_PRONOUN = ("我", "他", "她", "它")
+EMOJI_RE = re.compile(r"^[\W_]+$", re.UNICODE)
 
 
-def worth_remembering(text: str) -> bool:
+def _has(text: str, words) -> bool:
+    return any(w in text for w in words)
+
+
+def classify(text: str) -> tuple[bool, int, str]:
+    """(要不要记, 等级, 原因)"""
     t = (text or "").strip()
-    if len(t) < 6 or len(t) > 200:
-        return False
+    if not t:
+        return False, 0, "空"
+    if len(t) < 4 or len(t) > 200:
+        return False, 0, "长度不合适"
     if t in FILLER or t.strip("。！!？~～. ") in FILLER:
-        return False
-    if sum(1 for ch in t if ch.isalnum() or "\u4e00" <= ch <= "\u9fa5") < 4:
-        return False
-    if len(set(t)) < 4:
-        return False
-    if len(set(t)) / max(1, len(t)) < 0.35:
-        return False
-    return True
+        return False, 0, "纯语气词"
+    if EMOJI_RE.match(t):
+        return False, 0, "纯符号"
+
+    explicit = _has(t, EXPLICIT_KEEP)
+    if not explicit:
+        if _has(t, QUESTION_HINTS):
+            return False, 0, "提问"
+        if _has(t, META_HINTS):
+            return False, 0, "调试/元话题"
+
+    if explicit:
+        return True, 8, "明确要求记住"
+    if _has(t, IDENTITY):
+        return True, 9, "身份信息"
+    if _has(t, STRONG_PREF):
+        return True, 8, "偏好"
+    if _has(t, PLAN):
+        return True, 6, "计划/截止"
+    if _has(t, EVENT):
+        return True, 5, "事件"
+    if _has(t, RELATION) or _has(t, POSSESSION):
+        return True, 5, "关系/所有物"
+    if _has(t, STATE):
+        return True, 4, "进行中的事"
+
+    # 情绪句：只带情绪没有事实的丢，带具体事情留低等级
+    emo = _has(t, EMOTION)
+    factual = _has(t, FACT_PRONOUN) and len(t) >= 8
+    if emo and factual:
+        return True, 3, "有情绪+有事实"
+    if emo:
+        return False, 0, "只有情绪"
+
+    # 兜底：有「我/他/她」+ 具体内容（数字、时间、地点、动作）就当低价值事实
+    if factual and (any(ch.isdigit() for ch in t) or len(t) >= 10):
+        return True, 3, "低价值事实"
+    if any(ch.isdigit() for ch in t) and len(t) >= 8:
+        return True, 3, "含具体信息"
+    return False, 0, "没有可复用的事实"
 
 
 def noteworthy(text: str) -> tuple[bool, int]:
-    """只留身份/偏好/计划/事件这类事实；提问、调试闲话、心情流水账都不记"""
-    t = (text or "").strip()
-    explicit = any(k in t for k in EXPLICIT_KEEP)
-    if not explicit:
-        # 问句不记：「阿奈喜欢吃什么呀」这种带「喜欢」但其实是提问
-        if any(h in t for h in QUESTION_HINTS):
-            return False, 0
-        # 调试 / 元话题不记
-        if any(h in t for h in META_HINTS):
-            return False, 0
-        # 得有一个「事实锚点」，否则只是起哄/口号（群管们明天就等着吧）
-        if not (any(a in t for a in ANCHOR_HINTS) or any(ch.isdigit() for ch in t)):
-            return False, 0
-    if not worth_remembering(t):
-        short_ok = (4 <= len(t) <= 200 and any(
-            k in t for _lv, keys in (
-                (9, ("生日", "名字", "住在", "过敏", "忌口", "电话")),
-                (8, ("喜欢", "讨厌", "怕", "习惯", "在意")),
-                (6, ("要交", "截止", "明天", "下周", "记得", "别忘", "答应")),
-                (5, ("考试", "面试", "搬家", "看病", "手术", "出差", "答辩")),
-            ) for k in keys)) or (3 <= len(t) and any(
-            k in t for k in ("怕", "喜欢", "讨厌", "生日", "过敏", "住")))
-        if not short_ok:
-            return False, 0
-    if explicit:
-        return True, 8
-    if any(k in t for k in TRIVIAL):
-        return False, 0
-    lv = graded_level(t)
-    return (lv >= 4 and lv != 4), lv
+    """要不要记 + 等级（等级只影响召回权重和保留时长，不再当门槛）"""
+    keep, lv, _why = classify(text)
+    return keep, lv
 
 
 def graded_level(text: str, src: str = "ati_memory") -> int:
@@ -364,7 +396,7 @@ class AtiMemoryPlugin(Star):
 
     def _write_meta(self) -> None:
         try:
-            META.write_text(json.dumps({"schema": 2, "version": "1.5.4",
+            META.write_text(json.dumps({"schema": 2, "version": "1.5.6",
                                         "updated": time.time()}, ensure_ascii=False, indent=1),
                             encoding="utf-8")
         except Exception:
@@ -636,7 +668,7 @@ class AtiMemoryPlugin(Star):
             last = rows[-1]["ts"] if rows else 0
             last_s = time.strftime("%m-%d %H:%M", time.localtime(last)) if last else "还没记过"
             yield event.plain_result(
-                f"ATi Memory 1.5.4\n"
+                f"ATi Memory 1.5.6\n"
                 f"本地记忆：{len(rows)} 条（最近 {last_s}）\n"
                 f"收集范围：{'所有人' if not (self.conf.get('allow_users') or []) else '指定用户'}\n"
                 f"回忆：{'开' if self.conf.get('enable_recall', True) else '关'}"
@@ -644,7 +676,13 @@ class AtiMemoryPlugin(Star):
                 f"ATi Link：{'已配置 token' if token else '未找到 token（仅本地累积）'}"
             )
         elif sub in ("list", "ls", "列表", "记忆点"):
-            items = self._atilink_list(10)
+            me = _sender_id(event)
+            admins = [str(x) for x in (self.conf.get("admin_users") or [])]
+            items = self._atilink_list(50)
+            if me not in admins:
+                items = [x for x in items
+                         if str(x.get("target") or x.get("uid") or "本地") in (me, "本地", "", "未设置")]
+            items = items[:10]
             source = "ATi Link 记忆星图"
             if not items:
                 items = self._local_list(10)

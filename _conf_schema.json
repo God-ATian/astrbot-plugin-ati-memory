@@ -83,5 +83,10 @@
     "type": "float",
     "default": 0.7,
     "description": "混合打分里语义向量的权重（0-1）"
+  },
+  "admin_users": {
+    "type": "list",
+    "default": [],
+    "description": "这些 QQ 号可以 /atimem list 查看所有人的记忆（留空 = 只能看自己的）"
   }
 }
