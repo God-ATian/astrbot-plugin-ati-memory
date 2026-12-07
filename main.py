@@ -217,7 +217,9 @@ def classify(text: str) -> tuple[bool, int, str]:
     if EMOJI_RE.match(t):
         return False, 0, "纯符号"
 
-    explicit = _has(t, EXPLICIT_KEEP)
+    # 「记住」必须是祈使用法，不能被「就记住了」这种叙述误判
+    explicit = t.startswith(("记住", "别忘", "记一下", "记得", "帮我记", "提醒我")) \
+        or "帮我记" in t or "提醒我" in t or "记得" in t
     if not explicit:
         if _has(t, QUESTION_HINTS):
             return False, 0, "提问"
@@ -384,6 +386,32 @@ def _cos(a: list[float], b: list[float]) -> float:
     return dot / (na * nb)
 
 
+
+
+async def _judge_via_atilink(text: str, who: str, conf: dict) -> dict | None:
+    """让 ATi Link 的模型审一条候选记忆；不可用返回 None（调用方退回规则判定）"""
+    base, token = _atilink_target(conf)
+    if not base:
+        return None
+    url = f"{base.rstrip('/')}/api/memory/judge" + (f"?token={token}" if token else "")
+    payload = json.dumps({"text": text, "who": who or "本地"}).encode()
+
+    def _post():
+        import urllib.request
+        req = urllib.request.Request(url, data=payload,
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    try:
+        out = await asyncio.wait_for(asyncio.to_thread(_post), timeout=10)
+    except Exception:
+        return None
+    if not isinstance(out, dict) or not out.get("ok"):
+        return None
+    return out
+
+
 class AtiMemoryPlugin(Star):
     def __init__(self, context: Context, config: dict | None = None):
         super().__init__(context)
@@ -396,7 +424,7 @@ class AtiMemoryPlugin(Star):
 
     def _write_meta(self) -> None:
         try:
-            META.write_text(json.dumps({"schema": 2, "version": "1.5.6",
+            META.write_text(json.dumps({"schema": 2, "version": "1.5.8",
                                         "updated": time.time()}, ensure_ascii=False, indent=1),
                             encoding="utf-8")
         except Exception:
@@ -441,9 +469,20 @@ class AtiMemoryPlugin(Star):
     async def _remember(self, text: str, uid: str) -> None:
         _ok, lv = noteworthy(text)
         feeling = detect_feeling(text)
+        judged = None
+        if self.conf.get("llm_review", True):
+            judged = await _judge_via_atilink(text, uid, self.conf)
+        if judged is not None and judged.get("keep") is False:
+            logger.debug(f"[ATiMemory] 模型判为不记：{text[:24]}")
+            return
+        if judged is not None:
+            text = str(judged.get("judgment") or text)
+            lv = int(judged.get("level") or lv or 3)
+            feeling = str(judged.get("feeling") or "") or feeling
         rec = {"id": uuid.uuid4().hex[:10], "text": text, "ts": time.time(),
                "uid": uid, "target": uid or "本地", "src": "ati_memory",
-               "level": int(lv or graded_level(text)), "feeling": feeling}
+               "level": int(lv or graded_level(text)), "feeling": feeling,
+               "judged": bool(judged)}
         try:
             with STORE.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -611,7 +650,8 @@ class AtiMemoryPlugin(Star):
         url = f"{base.rstrip('/')}/api/memory" + (f"?token={token}" if token else "")
         payload = json.dumps({"text": text, "src": "ati_memory", "id": rid,
                               "target": target or "本地",
-                              "level": level, "feeling": feeling}).encode()
+                              "level": level, "feeling": feeling,
+                              "summary": True}).encode()
 
         try:
             import aiohttp
@@ -668,7 +708,7 @@ class AtiMemoryPlugin(Star):
             last = rows[-1]["ts"] if rows else 0
             last_s = time.strftime("%m-%d %H:%M", time.localtime(last)) if last else "还没记过"
             yield event.plain_result(
-                f"ATi Memory 1.5.6\n"
+                f"ATi Memory 1.5.8\n"
                 f"本地记忆：{len(rows)} 条（最近 {last_s}）\n"
                 f"收集范围：{'所有人' if not (self.conf.get('allow_users') or []) else '指定用户'}\n"
                 f"回忆：{'开' if self.conf.get('enable_recall', True) else '关'}"

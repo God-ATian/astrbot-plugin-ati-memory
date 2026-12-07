@@ -7,7 +7,7 @@ desc: >
   让模型真的记得住之前说过的事。可选把记忆实时推给本机的 ATi Link，
   在记忆星图里可视化；ATi Link 不在也能用，纯本地运行。
   支持 /atimem stats 查看状态。
-version: 1.5.6
+version: 1.5.8
 author: ATi Link
 repo: "https://github.com/God-ATian/astrbot-plugin-ati-memory"
 astrbot_version: ">=4.17.0"

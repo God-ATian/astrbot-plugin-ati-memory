@@ -88,5 +88,10 @@
     "type": "list",
     "default": [],
     "description": "这些 QQ 号可以 /atimem list 查看所有人的记忆（留空 = 只能看自己的）"
+  },
+  "llm_review": {
+    "type": "bool",
+    "default": true,
+    "description": "候选记忆交给 ATi Link 的模型再审一次（模型不可用时自动退回本地规则）"
   }
 }

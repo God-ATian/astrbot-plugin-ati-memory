@@ -37,6 +37,7 @@
 | atilink_url / atilink_token | 空 | 留空自动探测本机 ATi Link |
 | recall_from_atilink | true | 也读 ATi Link 星图里的记忆 |
 | atilink_memory_file | 空 | 非标准安装路径时手填 memory.jsonl |
+| llm_review | true | 候选记忆交给 ATi Link 的模型再审一次（失败自动退回本地规则） |
 | semantic / semantic_weight | true / 0.7 | 用 ATi Link 的 bge 向量做混合打分 |
 
 
