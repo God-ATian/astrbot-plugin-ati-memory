@@ -424,7 +424,7 @@ class AtiMemoryPlugin(Star):
 
     def _write_meta(self) -> None:
         try:
-            META.write_text(json.dumps({"schema": 2, "version": "1.5.8",
+            META.write_text(json.dumps({"schema": 2, "version": "1.5.9",
                                         "updated": time.time()}, ensure_ascii=False, indent=1),
                             encoding="utf-8")
         except Exception:
@@ -601,7 +601,7 @@ class AtiMemoryPlugin(Star):
         now = time.time()
         min_score = float(self.conf.get("recall_min_score", 0.06))
         w = float(self.conf.get("semantic_weight", 0.7))
-        scored: list[tuple[float, str]] = []
+        scored: list[tuple[float, str, str]] = []
         seen: set[str] = set()
         for rec in pool:
             t = (rec.get("text") or "").strip()
@@ -625,7 +625,7 @@ class AtiMemoryPlugin(Star):
                 lvl = 3
             score = base * math.exp(-age_days / 120) * (0.7 + 0.06 * lvl)
             if score >= min_score:
-                scored.append((score, t))
+                scored.append((score, t, str(rec.get("id") or "")))
         if not scored:
             return
         scored.sort(key=lambda x: x[0], reverse=True)
@@ -634,14 +634,22 @@ class AtiMemoryPlugin(Star):
         scored = [x for x in scored if x[0] >= cutoff]
         top_k = int(self.conf.get("recall_top_k", 4))
         budget = int(self.conf.get("recall_max_chars", 240))
-        picked, used = [], 0
-        for _s, t in scored[:top_k]:
+        picked, used, ids = [], 0, []
+        for _s, t, mid in scored[:top_k]:
             if picked and used + len(t) > budget:
                 break
             picked.append(t)
+            ids.append(mid)
             used += len(t)
         if picked:
-            req.system_prompt = (sys_prompt + "\n\n" + header + "\n" + "\n".join("· " + t for t in picked)).strip()
+            lines = ["· [" + (mid or "?") + "] " + t for t, mid in zip(picked, ids)]
+            tail = ("\n如果这些记忆里有真正帮到你的，请在回复最后单独加一行："
+                    "[[useful:" + ",".join(x for x in ids if x) + "]]（没有就省略这行）")
+            req.system_prompt = (sys_prompt + "\n\n" + header + "\n" + "\n".join(lines) + tail).strip()
+            try:
+                self._last_recall_ids = [x for x in ids if x]
+            except Exception:
+                pass
 
     # ---------------- 推送到 ATi Link ----------------
     async def _push(self, text: str, target: str = "", rid: str = "",
@@ -696,6 +704,33 @@ class AtiMemoryPlugin(Star):
         items = data.get("items") or []
         items.sort(key=lambda x: float(x.get("ts") or 0), reverse=True)
         return items[:limit]
+
+
+    # ---------------- 召回反馈 ----------------
+    async def _send_feedback(self, ids: list) -> None:
+        if not ids:
+            return
+        base, token = _atilink_target(self.conf)
+        url = f"{base.rstrip('/')}/api/memory/feedback" + (f"?token={token}" if token else "")
+        payload = json.dumps({"ids": ids, "useful": True}).encode()
+        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+        try:
+            await asyncio.to_thread(lambda: urllib.request.urlopen(req, timeout=6).read())
+        except Exception:
+            pass
+
+    @filter.on_llm_response(priority=10)
+    async def on_llm_response(self, event: AstrMessageEvent, resp):
+        try:
+            text = getattr(resp, "completion_text", "") or ""
+            m = re.search(r"\[\[useful:([^\]]+)\]\]", text)
+            if not m:
+                return
+            ids = [x.strip() for x in m.group(1).split(",") if x.strip()]
+            resp.completion_text = text.replace(m.group(0), "").rstrip()
+            await self._send_feedback(ids)
+        except Exception:
+            pass
 
     @filter.command("atimem")
     async def atimem_cmd(self, event: AstrMessageEvent):
