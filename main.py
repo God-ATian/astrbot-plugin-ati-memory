@@ -719,8 +719,7 @@ class AtiMemoryPlugin(Star):
         except Exception:
             pass
 
-    @filter.on_llm_response(priority=10)
-    async def on_llm_response(self, event: AstrMessageEvent, resp):
+    async def _on_llm_response(self, event: AstrMessageEvent, resp):
         try:
             text = getattr(resp, "completion_text", "") or ""
             m = re.search(r"\[\[useful:([^\]]+)\]\]", text)
@@ -781,6 +780,20 @@ class AtiMemoryPlugin(Star):
                 "/atimem list   看最近 10 条记忆点（同步 ATi Link）\n"
                 "配置项：allow_users / deny_users / enable_recall / atilink_url / atilink_token"
             )
+
+
+def _bind_response_hook():
+    """AstrBot 版本支持 on_llm_response 时才挂反馈钩子"""
+    hook = getattr(filter, "on_llm_response", None)
+    if hook is None:
+        return
+    try:
+        hook(priority=10)(AtiMemoryPlugin._on_llm_response)
+    except Exception:
+        pass
+
+
+_bind_response_hook()
 
 
 def register(context: Context, config: dict | None = None) -> AtiMemoryPlugin:
